@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "dLKAzdhqNBM=",
+  "success": true,
+  "projectFilePath": "C:\\code\\exifmapper\\ExifMapper.App\\ExifMapper.App.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\passp\\.nuget\\packages\\microsoft.web.webview2\\1.0.3967.48\\microsoft.web.webview2.1.0.3967.48.nupkg.sha512"
+  ],
+  "logs": []
+}

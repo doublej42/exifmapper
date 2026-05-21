@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ExifMapper</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <style>
+        :root {
+            --bg: #f7f9fb;
+            --panel: #ffffff;
+            --text: #1f2a33;
+            --muted: #55606b;
+            --accent: #0b5ea8;
+            --accent-soft: #e6f0fa;
+            --border: #d5dce3;
+            --danger: #c0392b;
+        }
+
+        html,
+        body {
+            margin: 0;
+            height: 100%;
+            font-family: "Segoe UI", "Noto Sans", sans-serif;
+            color: var(--text);
+            background: radial-gradient(circle at top right, #e8f1fb, var(--bg) 40%);
+        }
+
+        .app {
+            display: grid;
+            grid-template-rows: auto 1fr;
+            height: 100%;
+            padding: 10px;
+            box-sizing: border-box;
+            gap: 10px;
+        }
+
+        .title {
+            font-size: 20px;
+            font-weight: 700;
+            margin: 0;
+        }
+
+        .layout {
+            display: grid;
+            grid-template-columns: 1fr 360px;
+            gap: 10px;
+            min-height: 0;
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            overflow: hidden;
+            box-shadow: 0 4px 20px rgba(15, 28, 44, 0.08);
+        }
+
+        .panel {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+        }
+
+        .locations-list {
+            margin-top: 8px;
+            display: grid;
+            gap: 8px;
+            overflow: auto;
+            min-height: 0;
+        }
+
+        .location-card {
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 10px;
+            background: #fff;
+            cursor: pointer;
+        }
+
+        .location-card:hover,
+        .location-card:focus-visible,
+        .location-card.active {
+            background: var(--accent-soft);
+            border-color: var(--accent);
+            outline: none;
+        }
+
+        .location-name {
+            font-weight: 700;
+            margin-bottom: 4px;
+            color: #0f3d64;
+        }
+
+        .location-meta {
+            font-size: 13px;
+            color: var(--muted);
+            line-height: 1.35;
+        }
+
+        .empty {
+            color: var(--danger);
+            font-weight: 600;
+        }
+
+        @media (max-width: 960px) {
+            .layout {
+                grid-template-columns: 1fr;
+                grid-template-rows: minmax(350px, 55vh) 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="app">
+        <h1 class="title">Video GPS Offset Map</h1>
+        <div class="layout">
+            <div id="map"></div>
+            <section class="panel" aria-labelledby="locations-heading">
+                <h2 id="locations-heading" style="margin:0;">Track Points</h2>
+                <div id="summary" style="font-size:13px;color:#4a5560;margin-top:4px;">No data loaded.</div>
+                <div id="locations-list" class="locations-list" role="list"></div>
+            </section>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script>
+        const map = L.map("map", { zoomControl: true, preferCanvas: true }).setView([49.16, -123.94], 12);
+
+        const streetLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 20,
+            attribution: "&copy; OpenStreetMap contributors"
+        });
+
+        const imageryLayer = L.tileLayer("https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+            maxZoom: 20,
+            attribution: "Tiles &copy; Esri"
+        });
+
+        streetLayer.addTo(map);
+        L.control.layers({
+            "Street Map": streetLayer,
+            "Satellite Imagery": imageryLayer
+        }).addTo(map);
+
+        let markerLayer = L.layerGroup().addTo(map);
+        let routeLayer = L.polyline([], { color: "#0b5ea8", weight: 3, opacity: 0.75 }).addTo(map);
+        let points = [];
+        let markersByIndex = new Map();
+        let selectedIndex = -1;
+
+        function esc(text) {
+            return String(text ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/\"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
+        function formatOffsetMmSs(seconds) {
+            const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+            const whole = Math.floor(safe);
+            const minutes = Math.floor(whole / 60);
+            const secs = whole % 60;
+            return `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+        }
+
+        function renderCards() {
+            const list = document.getElementById("locations-list");
+            const summary = document.getElementById("summary");
+            list.innerHTML = "";
+
+            if (!points.length) {
+                summary.textContent = "No mappable GPS points found.";
+                list.innerHTML = '<div class="empty">No map points available.</div>';
+                return;
+            }
+
+            const minOffset = points[0].offsetSeconds;
+            const maxOffset = points[points.length - 1].offsetSeconds;
+            summary.textContent = `${points.length} mapped points, offsets ${formatOffsetMmSs(minOffset)} to ${formatOffsetMmSs(maxOffset)}.`;
+
+            points.forEach((point) => {
+                const card = document.createElement("div");
+                card.className = "location-card";
+                card.dataset.index = String(point.index);
+                card.tabIndex = 0;
+                card.setAttribute("role", "listitem");
+                card.innerHTML = `
+                    <div class="location-name">Offset ${formatOffsetMmSs(point.offsetSeconds)} (${point.offsetSeconds.toFixed(1)}s)</div>
+                    <div class="location-meta">
+                        Time: ${esc(point.timestampUtc)}<br>
+                        Lat/Lon: ${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}<br>
+                        Speed: ${point.speed ?? "n/a"}
+                    </div>
+                `;
+
+                card.addEventListener("click", () => selectPoint(point.index, true, true));
+                card.addEventListener("keydown", (event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        selectPoint(point.index, true, true);
+                    }
+                });
+
+                list.appendChild(card);
+            });
+        }
+
+        function notifyHost(point) {
+            if (window.chrome && window.chrome.webview) {
+                window.chrome.webview.postMessage({
+                    type: "pointSelected",
+                    index: point.index,
+                    offsetSeconds: point.offsetSeconds
+                });
+            }
+        }
+
+        function setActiveCard(pointIndex) {
+            document.querySelectorAll(".location-card").forEach((card) => {
+                const isActive = Number(card.dataset.index) === pointIndex;
+                card.classList.toggle("active", isActive);
+                if (isActive) {
+                    card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                }
+            });
+        }
+
+        function styleMarker(marker, isActive) {
+            marker.setStyle({
+                color: isActive ? "#b30e1f" : "#0b5ea8",
+                fillColor: isActive ? "#d7192d" : "#1f8dd6",
+                radius: isActive ? 8 : 5,
+                weight: isActive ? 2.2 : 1.5,
+                fillOpacity: isActive ? 0.95 : 0.75
+            });
+        }
+
+        function selectPoint(pointIndex, centerMap, openPopup) {
+            const point = points.find((p) => p.index === pointIndex);
+            if (!point) {
+                return;
+            }
+
+            if (selectedIndex !== -1 && markersByIndex.has(selectedIndex)) {
+                styleMarker(markersByIndex.get(selectedIndex), false);
+            }
+
+            selectedIndex = pointIndex;
+            const marker = markersByIndex.get(pointIndex);
+            if (!marker) {
+                return;
+            }
+
+            styleMarker(marker, true);
+            setActiveCard(pointIndex);
+            notifyHost(point);
+
+            if (centerMap) {
+                map.flyTo(marker.getLatLng(), Math.max(map.getZoom(), 17), { duration: 0.9 });
+            }
+
+            if (openPopup) {
+                marker.openPopup();
+            }
+        }
+
+        function renderMap() {
+            markerLayer.clearLayers();
+            markersByIndex = new Map();
+
+            const latLngs = [];
+            points.forEach((point) => {
+                const latLng = [point.latitude, point.longitude];
+                latLngs.push(latLng);
+
+                const popupContent = `
+                    <strong>Offset:</strong> ${formatOffsetMmSs(point.offsetSeconds)} (${point.offsetSeconds.toFixed(1)}s)<br>
+                    <strong>Time:</strong> ${esc(point.timestampUtc)}<br>
+                    <strong>Speed:</strong> ${esc(point.speed ?? "n/a")}<br>
+                    <strong>Coordinates:</strong> ${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}
+                `;
+
+                const marker = L.circleMarker(latLng, {
+                    color: "#0b5ea8",
+                    fillColor: "#1f8dd6",
+                    fillOpacity: 0.75,
+                    radius: 5,
+                    weight: 1.5
+                }).bindPopup(popupContent);
+
+                marker.on("click", () => selectPoint(point.index, false, false));
+                marker.addTo(markerLayer);
+                markersByIndex.set(point.index, marker);
+            });
+
+            routeLayer.setLatLngs(latLngs);
+
+            if (latLngs.length) {
+                const bounds = L.latLngBounds(latLngs);
+                map.fitBounds(bounds, { padding: [40, 40] });
+                const firstPoint = points[0];
+                if (firstPoint) {
+                    selectPoint(firstPoint.index, false, true);
+                }
+            } else {
+                map.setView([49.16, -123.94], 12);
+            }
+        }
+
+        window.setTrackData = function(trackData) {
+            points = Array.isArray(trackData)
+                ? trackData
+                    .filter((p) => typeof p.latitude === "number" && typeof p.longitude === "number")
+                    .sort((a, b) => a.offsetSeconds - b.offsetSeconds)
+                : [];
+
+            selectedIndex = -1;
+            renderCards();
+            renderMap();
+        };
+
+        window.highlightByOffset = function(offsetSeconds) {
+            if (!points.length || !Number.isFinite(offsetSeconds)) {
+                return;
+            }
+
+            let nearest = points[0];
+            let nearestDistance = Math.abs(points[0].offsetSeconds - offsetSeconds);
+            for (let i = 1; i < points.length; i += 1) {
+                const d = Math.abs(points[i].offsetSeconds - offsetSeconds);
+                if (d < nearestDistance) {
+                    nearest = points[i];
+                    nearestDistance = d;
+                }
+            }
+
+            selectPoint(nearest.index, true, true);
+        };
+    </script>
+</body>
+</html>

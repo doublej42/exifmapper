@@ -1,0 +1,89 @@
+﻿<Window x:Class="ExifMapper.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        mc:Ignorable="d"
+        Title="ExifMapper"
+        Height="900"
+        Width="1200"
+        MinHeight="700"
+        MinWidth="950">
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBox x:Name="VideoPathTextBox"
+                     Grid.Column="0"
+                     Margin="0,0,8,0"
+                     VerticalContentAlignment="Center"
+                     ToolTip="Path to MP4 video file" />
+
+            <Button Grid.Column="1"
+                    Content="Browse"
+                    Margin="0,0,8,0"
+                    Padding="16,8"
+                    Click="BrowseButton_Click" />
+
+            <Button x:Name="LoadButton"
+                    Grid.Column="2"
+                    Content="Load GPS"
+                    Padding="16,8"
+                    Click="LoadButton_Click" />
+        </Grid>
+
+        <wv2:WebView2 x:Name="MapWebView" Grid.Row="1" />
+
+        <StackPanel Grid.Row="2" Margin="0,8,0,0">
+            <TextBlock x:Name="OffsetLabelTextBlock" Text="Offset: 00:00 (0.0s)" FontWeight="SemiBold" />
+            <Slider x:Name="OffsetSlider"
+                    Margin="0,4,0,2"
+                    Minimum="0"
+                    Maximum="1"
+                    IsEnabled="False"
+                    ValueChanged="OffsetSlider_ValueChanged"
+                    TickFrequency="1"
+                    IsSnapToTickEnabled="False" />
+
+            <WrapPanel Margin="0,6,0,6">
+            <Button x:Name="PlayInAppButton"
+                Content="Play In App At Offset"
+                Margin="0,0,8,0"
+                Padding="12,6"
+                IsEnabled="False"
+                Click="PlayInAppButton_Click" />
+            <Button x:Name="LaunchVlcButton"
+                Content="Open VLC At Offset"
+                Margin="0,0,8,0"
+                Padding="12,6"
+                IsEnabled="False"
+                Click="LaunchVlcButton_Click" />
+            <Button x:Name="PauseInAppButton"
+                Content="Pause In App"
+                Padding="12,6"
+                IsEnabled="False"
+                Click="PauseInAppButton_Click" />
+            </WrapPanel>
+
+            <MediaElement x:Name="InAppPlayer"
+                  Height="260"
+                  Margin="0,0,0,6"
+                  LoadedBehavior="Manual"
+                  UnloadedBehavior="Stop"
+                  Stretch="Uniform" />
+
+            <TextBlock x:Name="StatusTextBlock" Text="Select a video and click Load GPS." />
+        </StackPanel>
+    </Grid>
+</Window>
